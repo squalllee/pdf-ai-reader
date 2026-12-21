@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PDF AI Reader</title>
+  <style>
+    :root {
+      --bg: #0f1115;
+      --panel: #171a21;
+      --panel-2: #1f2430;
+      --border: #2c3342;
+      --text: #e6eaf2;
+      --muted: #8f9ab0;
+      --accent: #4f8cff;
+      --accent-hover: #3b78f0;
+      --danger: #ff5d5d;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", "Noto Sans TC", sans-serif; background: var(--bg); color: var(--text); }
+    body { display: flex; flex-direction: column; overflow: hidden; }
+    header {
+      display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+      padding: 10px 14px; background: var(--panel); border-bottom: 1px solid var(--border);
+    }
+    .brand { font-weight: 700; margin-right: 6px; color: #fff; font-size: 14px; }
+    input[type="text"], input[type="number"], textarea, select {
+      background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
+      border-radius: 6px; padding: 6px 10px; font-size: 13px; outline: none;
+    }
+    input[type="text"]:focus, input[type="number"]:focus, textarea:focus { border-color: var(--accent); }
+    button {
+      background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
+      border-radius: 6px; padding: 6px 10px; font-size: 13px; cursor: pointer;
+    }
+    button:hover { background: #293040; }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    button.primary:hover { background: var(--accent-hover); }
+    button.danger { color: var(--danger); }
+    .spacer { flex: 1; }
+    .path-input { width: 280px; max-width: 32vw; }
+    .page-input { width: 58px; text-align: center; }
+    main { display: flex; flex: 1; min-height: 0; overflow: hidden; }
+    #viewer {
+      flex: 1; overflow: auto; display: flex; justify-content: center; align-items: flex-start;
+      padding: 20px; background: #0b0d11;
+    }
+    #page-wrap {
+      position: relative; display: inline-block; box-shadow: 0 8px 32px rgba(0,0,0,0.55);
+      background: #fff; border-radius: 3px; line-height: 0;
+    }
+    #page-img { display: block; max-width: none; -webkit-user-drag: none; user-select: none; }
+    #page-wrap.circle-active { cursor: crosshair; }
+    #circle-preview {
+      position: absolute; display: none; pointer-events: none; z-index: 25;
+      border: 2px dashed #ff3b30; border-radius: 50%; background: rgba(255, 59, 48, 0.08);
+    }
+    button.active-tool { background: #b83232; border-color: #ff5d5d; color: #fff; }
+    #empty-state {
+      color: var(--muted); text-align: center; margin-top: 120px; font-size: 14px; line-height: 1.8;
+    }
+    .memo-pin {
+      position: absolute; width: 26px; height: 26px; border-radius: 50%;
+      transform: translate(-50%, -50%); border: 2px solid #1f2430;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 13px; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,0.45);
+      line-height: 1; user-select: none;
+    }
+    .memo-popup {
+      position: absolute; min-width: 200px; max-width: 280px; z-index: 30;
+      background: #fff7c2; color: #222; border: 1px solid #d4b94c; border-radius: 8px;
+      padding: 10px 12px; font-size: 12px; line-height: 1.5;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.35);
+    }
+    .memo-popup strong { display: block; margin-bottom: 4px; font-size: 12px; }
+    aside {
+      width: 360px; min-width: 280px; background: var(--panel);
+      border-left: 1px solid var(--border); display: flex; flex-direction: column;
+    }
+    .tabs { display: flex; border-bottom: 1px solid var(--border); }
+    .tab {
+      flex: 1; text-align: center; padding: 10px; font-size: 13px; cursor: pointer;
+      color: var(--muted); border-bottom: 2px solid transparent;
+    }
+    .tab.active { color: #fff; border-bottom-color: var(--accent); font-weight: 600; }
+    .tab-body { flex: 1; display: none; flex-direction: column; min-height: 0; padding: 12px; gap: 10px; overflow: hidden; }
+    .tab-body.active { display: flex; }
+    .scroll-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+    .card {
+      background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px;
+      padding: 10px; font-size: 12px; line-height: 1.5;
+    }
+    .card-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; gap: 6px; }
+    .badge { padding: 2px 6px; border-radius: 4px; font-size: 11px; background: #2c3548; color: #c7d4ee; }
+    .quick-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+    .quick-actions button { font-size: 12px; padding: 5px 8px; }
+    .chat-msg {
+      padding: 9px 11px; border-radius: 8px; font-size: 13px; line-height: 1.55; white-space: pre-wrap;
+    }
+    .chat-msg.user { background: #24365a; align-self: flex-end; max-width: 90%; }
+    .chat-msg.assistant { background: var(--panel-2); border: 1px solid var(--border); align-self: flex-start; max-width: 96%; }
+    .chat-msg.meta { background: #1c2d23; border: 1px solid #2e5940; color: #9be4b7; font-size: 11px; }
+    .composer { display: flex; flex-direction: column; gap: 6px; }
+    .composer textarea { width: 100%; resize: vertical; min-height: 62px; }
+    .row { display: flex; gap: 6px; align-items: center; }
+    .status { font-size: 11px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <header>
+    <span class="brand">PDF AI Reader</span>
+    <input id="pdf-path" class="path-input" type="text" placeholder="/path/to/file.pdf" />
+    <button onclick="openPdf()">開啟</button>
+    <button onclick="document.getElementById('upload-input').click()">上傳 PDF</button>
+    <input id="upload-input" type="file" accept="application/pdf" style="display:none" onchange="uploadPdf(this)" />
+    <span class="spacer"></span>
+    <button onclick="prevPage()">上一頁</button>
+    <input id="page-num" class="page-input" type="number" min="1" value="1" onchange="gotoPageInput()" />
+    <span id="page-total" style="font-size:13px;color:var(--muted)">/ 0</span>
+    <button onclick="nextPage()">下一頁</button>
+    <button onclick="changeZoom(-0.15)">-</button>
+    <span id="zoom-label" style="font-size:12px;width:42px;text-align:center">100%</span>
+    <button onclick="changeZoom(0.15)">+</button>
+    <button onclick="rotatePage(90)">旋轉 90°</button>
+    <button id="circle-btn" onclick="toggleCircleMode()">圈選模式</button>
+    <button id="ocr-btn" onclick="ocrCurrentPage()">OCR 補文字層</button>
+  </header>
+
+  <main>
+    <section id="viewer">
+      <div id="empty-state">
+        尚未開啟 PDF<br />
+        請在上方輸入本機路徑按「開啟」，或點擊「上傳 PDF」。<br />
+        也可以直接透過 MCP 工具（<code>pdf_open</code>）開啟檔案，畫面會自動同步。
+      </div>
+      <div id="page-wrap" style="display:none">
+        <img id="page-img" alt="PDF Page" draggable="false" />
+        <div id="circle-preview"></div>
+        <div id="pin-layer"></div>
+      </div>
+    </section>
+
+    <aside>
+      <div class="tabs">
+        <div id="tab-notes" class="tab active" onclick="switchTab('notes')">筆記 / 重點</div>
+        <div id="tab-ai" class="tab" onclick="switchTab('ai')">AI 助手</div>
+      </div>
+
+      <div id="panel-notes" class="tab-body active">
+        <div id="annot-list" class="scroll-list"></div>
+        <div class="card">
+          <div style="font-weight:600;margin-bottom:6px">手動新增 Memo</div>
+          <div class="composer">
+            <input id="memo-anchor" type="text" placeholder="錨點關鍵字（選填）" />
+            <textarea id="memo-content" placeholder="輸入便利貼筆記內容..."></textarea>
+            <div class="row">
+              <select id="memo-color">
+                <option value="yellow">黃色</option>
+                <option value="green">綠色</option>
+                <option value="blue">藍色</option>
+                <option value="pink">粉紅</option>
+                <option value="orange">橘色</option>
+              </select>
+              <button class="primary" style="flex:1" onclick="addManualMemo()">貼到本頁</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="panel-ai" class="tab-body">
+        <div class="quick-actions">
+          <button onclick="quickAI('請用條列式摘要本頁重點。', false)">摘要本頁</button>
+          <button onclick="quickAI('請找出本頁最重要的 2~3 個關鍵句，呼叫 add_highlight 畫重點，並呼叫 add_memo 貼上簡短重點 Memo。', false)">畫重點並貼 Memo</button>
+          <button onclick="quickAI('請辨識這張掃描頁面的文字與重點，並幫我用 add_memo 貼上本頁摘要筆記。', true)">辨識掃描頁</button>
+        </div>
+        <div id="chat-log" class="scroll-list"></div>
+        <div class="composer">
+          <textarea id="chat-input" placeholder="詢問 AI、要求畫重點、貼 Memo 或翻頁..."></textarea>
+          <div class="row">
+            <label class="status" style="display:flex;align-items:center;gap:4px">
+              <input id="use-vision" type="checkbox" /> 附上頁面影像
+            </label>
+            <span class="spacer"></span>
+            <button id="send-btn" class="primary" onclick="sendChat()">送出</button>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <script>
+    const COLOR_HEX = {
+      yellow: '#ffeb3b', green: '#66de73', blue: '#5ab8ff',
+      pink: '#ff8cbf', red: '#ff6b6b', orange: '#ffad40', purple: '#c285fa'
+    };
+    let state = { path: null, filename: null, page_count: 0, current_page: 0, revision: -1, annotations: [] };
+    let zoom = 1.0;
+    let baseWidth = 0;
+    let activePopup = null;
+    let chatHistory = [];
+
+    function switchTab(name) {
+      document.getElementById('tab-notes').classList.toggle('active', name === 'notes');
+      document.getElementById('tab-ai').classList.toggle('active', name === 'ai');
+      document.getElementById('panel-notes').classList.toggle('active', name === 'notes');
+      document.getElementById('panel-ai').classList.toggle('active', name === 'ai');
+    }
+
+    async function fetchState(force = false) {
+      try {
+        const res = await fetch('/api/state', { cache: 'no-store' });
+        const next = await res.json();
+        if (force || next.revision !== state.revision) {
+          state = next;
+          renderState();
+        }
+      } catch (e) {
+        console.warn('poll failed', e);
+      }
+    }
+
+    function renderState() {
+      const empty = document.getElementById('empty-state');
+      const wrap = document.getElementById('page-wrap');
+      const img = document.getElementById('page-img');
+      if (!state.path) {
+        empty.style.display = 'block';
+        wrap.style.display = 'none';
+        document.getElementById('page-total').textContent = '/ 0';
+        renderAnnotations();
+        return;
+      }
+      empty.style.display = 'none';
+      wrap.style.display = 'inline-block';
+      document.getElementById('pdf-path').value = state.path;
+      document.getElementById('page-num').value = state.current_page;
+      document.getElementById('page-num').max = state.page_count;
+      document.getElementById('page-total').textContent = `/ ${state.page_count}`;
+      img.onload = () => {
+        if (!baseWidth || img.naturalWidth > 0) baseWidth = Math.min(img.naturalWidth, 920);
+        applyZoom();
+      };
+      img.src = `/api/page/${state.current_page}/image?dpi=150&rev=${state.revision}&t=${Date.now()}`;
+      renderAnnotations();
+    }
+
+    function applyZoom() {
+      const img = document.getElementById('page-img');
+      const w = Math.max(300, Math.round((baseWidth || 800) * zoom));
+      img.style.width = `${w}px`;
+      img.style.height = 'auto';
+      document.getElementById('zoom-label').textContent = `${Math.round(zoom * 100)}%`;
+    }
+
+    function changeZoom(delta) {
+      zoom = Math.max(0.5, Math.min(2.5, +(zoom + delta).toFixed(2)));
+      applyZoom();
+    }
+
+    function closePopup() {
+      if (activePopup) { activePopup.remove(); activePopup = null; }
+    }
+
+    function renderAnnotations() {
+      const list = document.getElementById('annot-list');
+      const pins = document.getElementById('pin-layer');
+      closePopup();
+      list.innerHTML = '';
+      pins.innerHTML = '';
+      const annots = state.annotations || [];
+      if (!annots.length) {
+        list.innerHTML = '<div class="status" style="padding:8px">本頁目前沒有重點或 Memo。</div>';
+        return;
+      }
+      annots.forEach((a) => {
+        const card = document.createElement('div');
+        card.className = 'card';
+        const dot = COLOR_HEX[a.color] || '#ffeb3b';
+        card.innerHTML = `
+          <div class="card-head">
+            <span><span class="badge" style="border-left:4px solid ${dot}">${a.type}</span> ${escapeHtml(a.title || '')}</span>
+            <button class="danger" style="padding:2px 6px;font-size:11px" onclick="deleteAnnot(${a.page}, ${a.index})">刪除</button>
+          </div>
+          <div>${escapeHtml(a.content || '（無文字備註）')}</div>
+        `;
+        list.appendChild(card);
+
+        if (a.type === 'Text') {
+          const pin = document.createElement('div');
+          pin.className = 'memo-pin';
+          pin.style.left = `${(a.x * 100).toFixed(2)}%`;
+          pin.style.top = `${(a.y * 100).toFixed(2)}%`;
+          pin.style.background = dot;
+          pin.textContent = '📝';
+          pin.title = a.content || 'Memo';
+          pin.onclick = (ev) => {
+            ev.stopPropagation();
+            if (activePopup) { closePopup(); return; }
+            const pop = document.createElement('div');
+            pop.className = 'memo-popup';
+            pop.style.left = `min(${(a.x * 100).toFixed(1)}%, calc(100% - 260px))`;
+            pop.style.top = `calc(${(a.y * 100).toFixed(1)}% + 16px)`;
+            pop.innerHTML = `<strong>${escapeHtml(a.title || 'Memo')}</strong>${escapeHtml(a.content || '')}`;
+            pins.appendChild(pop);
+            activePopup = pop;
+          };
+          pins.appendChild(pin);
+        }
+      });
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+    }
+
+    async function openPdf() {
+      const p = document.getElementById('pdf-path').value.trim();
+      if (!p) return;
+      const res = await fetch('/api/open', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: p }) });
+      if (!res.ok) { alert((await res.json()).detail || '開啟失敗'); return; }
+      state = await res.json();
+      renderState();
+    }
+
+    async function uploadPdf(input) {
+      if (!input.files || !input.files[0]) return;
+      const fd = new FormData();
+      fd.append('file', input.files[0]);
+      const res = await fetch('/api/upload', { method: 'POST', body: fd });
+      input.value = '';
+      if (!res.ok) { alert((await res.json()).detail || '上傳失敗'); return; }
+      state = await res.json();
+      renderState();
+    }
+
+    async function gotoPage(p) {
+      if (!state.path) return;
+      const res = await fetch('/api/page', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ page: p }) });
+      if (!res.ok) return;
+      state = await res.json();
+      renderState();
+    }
+
+    function gotoPageInput() { gotoPage(parseInt(document.getElementById('page-num').value || '1', 10)); }
+    function prevPage() { gotoPage(state.current_page - 1); }
+    function nextPage() { gotoPage(state.current_page + 1); }
+
+    async function rotatePage(angle) {
+      if (!state.path) return;
+      const res = await fetch('/api/rotate', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ angle, page: state.current_page })
+      });
+      if (!res.ok) { alert((await res.json()).detail || '旋轉失敗'); return; }
+      await fetchState(true);
+    }
+
+    async function ocrCurrentPage() {
+      if (!state.path) return;
+      const btn = document.getElementById('ocr-btn');
+      const prev = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'OCR 中...';
+      try {
+        const res = await fetch('/api/ocr', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ page: state.current_page, language: 'chi_tra+eng', dpi: 200 })
+        });
+        const data = await res.json();
+        if (!res.ok) { alert(data.detail || 'OCR 失敗'); return; }
+        alert(`第 ${data.page} 頁 OCR 完成，已補入 ${data.words_added} 個字詞！`);
+        await fetchState(true);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = prev;
+      }
+    }
+
+    async function addManualMemo() {
+      if (!state.path) return;
+      const content = document.getElementById('memo-content').value.trim();
+      const anchor_text = document.getElementById('memo-anchor').value.trim();
+      const color = document.getElementById('memo-color').value;
+      if (!content) return;
+      const res = await fetch('/api/memo', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ page: state.current_page, content, anchor_text, color, title: 'Memo' })
+      });
+      if (!res.ok) { alert((await res.json()).detail || '新增失敗'); return; }
+      document.getElementById('memo-content').value = '';
+      document.getElementById('memo-anchor').value = '';
+      await fetchState(true);
+    }
+
+    async function deleteAnnot(page, index) {
+      const res = await fetch(`/api/annotation/${page}/${index}`, { method: 'DELETE' });
+      if (!res.ok) { alert((await res.json()).detail || '刪除失敗'); return; }
+      await fetchState(true);
+    }
+
+    function appendChat(role, text) {
+      const log = document.getElementById('chat-log');
+      const div = document.createElement('div');
+      div.className = `chat-msg ${role}`;
+      div.textContent = text;
+      log.appendChild(div);
+      log.scrollTop = log.scrollHeight;
+    }
+
+    async function quickAI(prompt, forceVision) {
+      switchTab('ai');
+      document.getElementById('chat-input').value = prompt;
+      document.getElementById('use-vision').checked = forceVision;
+      await sendChat();
+    }
+
+    async function sendChat() {
+      const input = document.getElementById('chat-input');
+      const btn = document.getElementById('send-btn');
+      const message = input.value.trim();
+      if (!message || !state.path) return;
+      const use_vision = document.getElementById('use-vision').checked;
+      input.value = '';
+      appendChat('user', message);
+      chatHistory.push({ role: 'user', content: message });
+      btn.disabled = true;
+      btn.textContent = '思考中...';
+      try {
+        const res = await fetch('/api/ai/chat', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message, use_vision, history: chatHistory.slice(-6) })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          appendChat('meta', `錯誤：${data.detail || '請求失敗'}`);
+        } else {
+          if (data.actions && data.actions.length) {
+            const summary = data.actions.map(a => `${a.tool}: ${a.result.ok ? '成功' : (a.result.error || '失敗')}`).join('\n');
+            appendChat('meta', `已執行 PDF 操作：\n${summary}`);
+          }
+          appendChat('assistant', data.reply || '（無文字回覆）');
+          chatHistory.push({ role: 'assistant', content: data.reply || '' });
+          if (data.state) { state = data.state; renderState(); }
+        }
+      } catch (e) {
+        appendChat('meta', `連線錯誤：${e.message}`);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '送出';
+      }
+    }
+
+    let circleMode = false;
+    let dragStart = null;
+
+    function toggleCircleMode() {
+      circleMode = !circleMode;
+      const btn = document.getElementById('circle-btn');
+      const wrap = document.getElementById('page-wrap');
+      btn.classList.toggle('active-tool', circleMode);
+      btn.textContent = circleMode ? '圈選模式（開啟）' : '圈選模式';
+      wrap.classList.toggle('circle-active', circleMode);
+      if (!circleMode) {
+        dragStart = null;
+        document.getElementById('circle-preview').style.display = 'none';
+      }
+    }
+
+    (function setupCircleDrag() {
+      const wrap = document.getElementById('page-wrap');
+      const preview = document.getElementById('circle-preview');
+
+      function getRelPos(e) {
+        const img = document.getElementById('page-img');
+        const rect = img.getBoundingClientRect();
+        const x = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
+        const y = Math.max(0, Math.min(rect.height, e.clientY - rect.top));
+        return { x, y, w: rect.width, h: rect.height };
+      }
+
+      wrap.addEventListener('mousedown', (e) => {
+        if (!circleMode || !state.path || e.button !== 0) return;
+        if (e.target.closest('.memo-pin') || e.target.closest('.memo-popup')) return;
+        e.preventDefault();
+        dragStart = getRelPos(e);
+        preview.style.left = `${dragStart.x}px`;
+        preview.style.top = `${dragStart.y}px`;
+        preview.style.width = '0px';
+        preview.style.height = '0px';
+        preview.style.display = 'block';
+      });
+
+      window.addEventListener('mousemove', (e) => {
+        if (!dragStart) return;
+        const cur = getRelPos(e);
+        const left = Math.min(dragStart.x, cur.x);
+        const top = Math.min(dragStart.y, cur.y);
+        preview.style.left = `${left}px`;
+        preview.style.top = `${top}px`;
+        preview.style.width = `${Math.abs(cur.x - dragStart.x)}px`;
+        preview.style.height = `${Math.abs(cur.y - dragStart.y)}px`;
+      });
+
+      window.addEventListener('mouseup', async (e) => {
+        if (!dragStart) return;
+        const start = dragStart;
+        dragStart = null;
+        preview.style.display = 'none';
+        const cur = getRelPos(e);
+        const pxW = Math.abs(cur.x - start.x);
+        const pxH = Math.abs(cur.y - start.y);
+        if (pxW < 8 || pxH < 8 || !cur.w || !cur.h) return;
+        const x0 = Math.min(start.x, cur.x) / cur.w;
+        const y0 = Math.min(start.y, cur.y) / cur.h;
+        const x1 = Math.max(start.x, cur.x) / cur.w;
+        const y1 = Math.max(start.y, cur.y) / cur.h;
+        const res = await fetch('/api/circle', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ page: state.current_page, x0, y0, x1, y1, color: 'red', width: 2.0, comment: '手動圈選' })
+        });
+        if (!res.ok) { alert((await res.json()).detail || '圈選失敗'); return; }
+        await fetchState(true);
+      });
+    })();
+
+    document.addEventListener('click', () => closePopup());
+    document.addEventListener('keydown', (e) => {
+      const tag = (e.target.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      if (e.key === 'ArrowLeft') prevPage();
+      if (e.key === 'ArrowRight') nextPage();
+    });
+
+    fetchState(true);
+    setInterval(() => fetchState(false), 1000);
+  </script>
+</body>
+</html>

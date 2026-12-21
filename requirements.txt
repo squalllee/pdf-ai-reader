@@ -1,0 +1,7 @@
+pymupdf
+fastapi
+uvicorn
+httpx
+mcp
+python-multipart
+rapidocr-onnxruntime

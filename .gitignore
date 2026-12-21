@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.pyc
+uploads/
+sample.pdf
+scanned_test.pdf
+.DS_Store
