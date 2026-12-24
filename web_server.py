@@ -11,7 +11,7 @@ from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
-from pdf_core import PDFSession
+from pdf_core import PDFSession, load_upload_payload
 
 BASE_DIR = Path(__file__).resolve().parent
 UPLOAD_DIR = BASE_DIR / "uploads"
@@ -28,6 +28,12 @@ session = PDFSession()
 
 class OpenReq(BaseModel):
     path: str
+
+
+class UploadPdfReq(BaseModel):
+    file_path: str | None = None
+    base64: str | None = None
+    filename: str | None = None
 
 
 class PageReq(BaseModel):
@@ -252,6 +258,15 @@ def api_state() -> dict[str, Any]:
 def api_open(req: OpenReq) -> dict[str, Any]:
     try:
         return session.open_pdf(req.path)
+    except (FileNotFoundError, ValueError) as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/upload_pdf")
+def api_upload_pdf(req: UploadPdfReq) -> dict[str, Any]:
+    try:
+        data, name = load_upload_payload(req.file_path, req.base64, req.filename)
+        return session.upload_pdf(data, name)
     except (FileNotFoundError, ValueError) as e:
         raise HTTPException(status_code=400, detail=str(e))
 

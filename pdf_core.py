@@ -1,12 +1,20 @@
 from __future__ import annotations
 
+import base64
+import binascii
+import itertools
 import os
 import tempfile
 import threading
+import uuid
 from pathlib import Path
 from typing import Any
 
 import fitz
+
+BASE_DIR = Path(__file__).resolve().parent
+UPLOAD_DIR = BASE_DIR / "uploads"
+MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 
 COLOR_MAP: dict[str, tuple[float, float, float]] = {
     "yellow": (1.0, 0.92, 0.23),
@@ -50,11 +58,91 @@ def _color_name(rgb: list[float] | tuple[float, ...] | None) -> str:
     return best_name
 
 
+def _mb(size: int) -> float:
+    return size / (1024 * 1024)
+
+
+def _sanitize_upload_name(filename: str | None) -> str:
+    stem, ext = os.path.splitext(os.path.basename((filename or "").strip()) or "uploaded.pdf")
+    stem = "".join(ch for ch in stem if ch not in '\\/:*?"<>|').strip() or "uploaded"
+    return f"{stem}{'.pdf' if ext.lower() != '.pdf' else ext}"
+
+
+def _unique_upload_path(filename: str) -> Path:
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    stem, ext = os.path.splitext(_sanitize_upload_name(filename))
+    candidate = UPLOAD_DIR / f"{stem}{ext}"
+    for seq in itertools.count(1):
+        if not candidate.exists():
+            return candidate
+        candidate = UPLOAD_DIR / f"{stem}-{seq}{ext}"
+
+
+def load_upload_payload(
+    file_path: str | None = None,
+    base64_data: str | None = None,
+    filename: str | None = None,
+) -> tuple[bytes, str]:
+    """Validate upload inputs and return (pdf_bytes, display_filename). base64 wins."""
+    b64 = "".join((base64_data or "").split())
+    if b64:
+        try:
+            data = base64.b64decode(b64, validate=True)
+        except (binascii.Error, ValueError) as e:
+            raise ValueError(f"base64 內容無法解碼：{e}") from e
+        return data, (filename or "uploaded.pdf").strip() or "uploaded.pdf"
+
+    raw_path = (file_path or "").strip()
+    if not raw_path:
+        raise ValueError("請提供 file_path 或 base64 其中一種上傳來源")
+    resolved = Path(raw_path).expanduser()
+    if not resolved.is_file():
+        raise FileNotFoundError(f"找不到檔案：{resolved}")
+    size = resolved.stat().st_size
+    if size > MAX_UPLOAD_BYTES:
+        raise ValueError(
+            f"檔案超過大小上限 {MAX_UPLOAD_BYTES // (1024 * 1024)} MB"
+            f"（實收 {_mb(size):.1f} MB）"
+        )
+    return resolved.read_bytes(), (filename or resolved.name).strip() or resolved.name
+
+
+def ingest_upload(data: bytes, filename: str | None = None) -> Path:
+    """Store validated upload bytes under uploads/ (never overwriting) and return the path."""
+    if not data:
+        raise ValueError("上傳內容為空（0 bytes）")
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise ValueError(
+            f"檔案超過大小上限 {MAX_UPLOAD_BYTES // (1024 * 1024)} MB"
+            f"（實收 {_mb(len(data)):.1f} MB）"
+        )
+    if b"%PDF-" not in data[:1024]:
+        raise ValueError("內容不是有效的 PDF 檔案（缺少 %PDF- 標頭）")
+
+    dest = _unique_upload_path(filename)
+    dest.write_bytes(data)
+    try:
+        with fitz.open(dest) as doc:
+            if doc.needs_pass:
+                raise ValueError("此 PDF 受密碼保護，無法上傳")
+            page_count = len(doc)
+            if page_count <= 0:
+                raise ValueError("PDF 沒有頁面")
+    except ValueError:
+        dest.unlink(missing_ok=True)
+        raise
+    except Exception as e:
+        dest.unlink(missing_ok=True)
+        raise ValueError(f"PDF 檔案損毀，無法解析：{e}") from e
+    return dest
+
+
 class PDFSession:
     """Thread-safe PDF state and PyMuPDF annotation manager."""
 
     def __init__(self) -> None:
         self._lock = threading.RLock()
+        self.session_id: str = ""
         self.path: str | None = None
         self.page_count: int = 0
         self.current_page: int = 1
@@ -139,13 +227,23 @@ class PDFSession:
             self.path = resolved
             self.page_count = count
             self.current_page = 1
+            self.session_id = uuid.uuid4().hex[:12]
             self.revision += 1
             return self.get_state()
+
+    def upload_pdf(self, data: bytes, filename: str | None = None) -> dict[str, Any]:
+        """Land an uploaded PDF under uploads/ and open it as the active document."""
+        dest = ingest_upload(data, filename)
+        state = self.open_pdf(str(dest))
+        state["ok"] = True
+        state["size_bytes"] = len(data)
+        return state
 
     def get_state(self) -> dict[str, Any]:
         with self._lock:
             if not self.path or not os.path.isfile(self.path):
                 return {
+                    "session_id": self.session_id or None,
                     "path": None,
                     "filename": None,
                     "page_count": 0,
@@ -159,6 +257,7 @@ class PDFSession:
                 page_obj = doc[self.current_page - 1]
                 annots = self._collect_page_annotations(page_obj, self.current_page)
             return {
+                "session_id": self.session_id or None,
                 "path": self.path,
                 "filename": os.path.basename(self.path),
                 "page_count": self.page_count,
