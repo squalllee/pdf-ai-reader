@@ -59,20 +59,33 @@
     #empty-state {
       color: var(--muted); text-align: center; margin-top: 120px; font-size: 14px; line-height: 1.8;
     }
-    .memo-pin {
-      position: absolute; width: 26px; height: 26px; border-radius: 50%;
-      transform: translate(-50%, -50%); border: 2px solid #1f2430;
-      display: flex; align-items: center; justify-content: center;
-      font-size: 13px; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,0.45);
-      line-height: 1; user-select: none;
+    .memo-note {
+      position: absolute; z-index: 30;
+      width: max-content; min-width: 110px; max-width: 300px;
+      min-height: 44px; max-height: 260px; overflow-y: auto; overflow-x: hidden;
+      border: 1px solid #d9bb2e; border-left-width: 4px; border-radius: 6px;
+      box-shadow: 0 6px 18px rgba(0,0,0,0.35);
+      background: #fff9c9; color: #241f0c;
+      font-size: 12px; line-height: 1.5;
+      cursor: grab; touch-action: none; user-select: none;
     }
-    .memo-popup {
-      position: absolute; min-width: 200px; max-width: 280px; z-index: 30;
-      background: #fff7c2; color: #222; border: 1px solid #d4b94c; border-radius: 8px;
-      padding: 10px 12px; font-size: 12px; line-height: 1.5;
-      box-shadow: 0 8px 24px rgba(0,0,0,0.35);
+    .memo-note.dragging { z-index: 45; cursor: grabbing; box-shadow: 0 12px 30px rgba(0,0,0,0.5); }
+    .memo-note-header {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      padding: 3px 6px; font-size: 11px; font-weight: 700;
+      border-bottom: 1px solid rgba(0,0,0,0.14); cursor: grab;
     }
-    .memo-popup strong { display: block; margin-bottom: 4px; font-size: 12px; }
+    .memo-note.dragging .memo-note-header { cursor: grabbing; }
+    .memo-note-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .memo-delete-btn {
+      padding: 0 3px; border: none; background: transparent; color: #7a2b1b;
+      font-size: 13px; line-height: 1.4; cursor: pointer;
+    }
+    .memo-delete-btn:hover { background: rgba(0,0,0,0.1); }
+    .memo-note-body {
+      padding: 5px 7px;
+      white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word;
+    }
     aside {
       width: 360px; min-width: 280px; background: var(--panel);
       border-left: 1px solid var(--border); display: flex; flex-direction: column;
@@ -196,8 +209,110 @@
     let state = { path: null, filename: null, page_count: 0, current_page: 0, revision: -1, annotations: [] };
     let zoom = 1.0;
     let baseWidth = 0;
-    let activePopup = null;
     let chatHistory = [];
+    let isDraggingMemo = false;
+
+    const MEMO_SKIN = {
+      yellow: { bg: '#fff9c9', border: '#d9bb2e' },
+      green: { bg: '#e2f8e4', border: '#4fae57' },
+      blue: { bg: '#e3f1ff', border: '#4a90d9' },
+      pink: { bg: '#ffe6f0', border: '#d97aa4' },
+      red: { bg: '#ffe4e4', border: '#d96a6a' },
+      orange: { bg: '#ffedd8', border: '#d9913c' },
+      purple: { bg: '#efe4ff', border: '#8f6bd0' }
+    };
+
+    function memoMaxWidth(text) {
+      const n = String(text || '').replace(/\s/g, '').length;
+      if (n <= 15) return 170;
+      if (n <= 60) return 230;
+      return 300;
+    }
+
+    // Notes are positioned by normalized page coordinates; clamp keeps them inside the page image.
+    function positionMemoNotes() {
+      const img = document.getElementById('page-img');
+      const rect = img.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      document.querySelectorAll('#pin-layer .memo-note').forEach((note) => {
+        const left = Math.max(0, Math.min(rect.width - note.offsetWidth, parseFloat(note.dataset.x) * rect.width));
+        const top = Math.max(0, Math.min(rect.height - note.offsetHeight, parseFloat(note.dataset.y) * rect.height));
+        note.style.left = `${left}px`;
+        note.style.top = `${top}px`;
+      });
+    }
+
+    function setupMemoDrag(note, a) {
+      const img = document.getElementById('page-img');
+      let pressed = false;
+      let dragging = false;
+      let startX = 0, startY = 0, startLeft = 0, startTop = 0;
+      const origX = a.x, origY = a.y;
+
+      note.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 || e.target.closest('.memo-delete-btn')) return;
+        const rect = img.getBoundingClientRect();
+        pressed = true;
+        dragging = false;
+        startX = e.clientX;
+        startY = e.clientY;
+        startLeft = note.offsetLeft;
+        startTop = note.offsetTop;
+        note.setPointerCapture(e.pointerId);
+        e.preventDefault();
+      });
+
+      note.addEventListener('pointermove', (e) => {
+        if (!pressed) return;
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+        if (!dragging) {
+          if (Math.abs(dx) < 4 && Math.abs(dy) < 4) return;
+          dragging = true;
+          isDraggingMemo = true;
+          note.classList.add('dragging');
+        }
+        const rect = img.getBoundingClientRect();
+        const left = Math.max(0, Math.min(rect.width - note.offsetWidth, startLeft + dx));
+        const top = Math.max(0, Math.min(rect.height - note.offsetHeight, startTop + dy));
+        note.style.left = `${left}px`;
+        note.style.top = `${top}px`;
+      });
+
+      const endDrag = async (e) => {
+        if (!pressed) return;
+        pressed = false;
+        if (note.hasPointerCapture(e.pointerId)) note.releasePointerCapture(e.pointerId);
+        if (!dragging) return;
+        dragging = false;
+        note.classList.remove('dragging');
+        const rect = img.getBoundingClientRect();
+        const newX = rect.width ? parseFloat(note.style.left) / rect.width : origX;
+        const newY = rect.height ? parseFloat(note.style.top) / rect.height : origY;
+        note.dataset.x = newX;
+        note.dataset.y = newY;
+        try {
+          const res = await fetch(`/api/memo/${a.page}/${a.index}`, {
+            method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ x: +newX.toFixed(4), y: +newY.toFixed(4) })
+          });
+          if (!res.ok) throw new Error((await res.json()).detail || 'HTTP ' + res.status);
+          a.x = newX;
+          a.y = newY;
+          await fetchState(true);
+        } catch (err) {
+          note.dataset.x = origX;
+          note.dataset.y = origY;
+          positionMemoNotes();
+          alert(`Memo 位置儲存失敗：${err.message}`);
+        } finally {
+          isDraggingMemo = false;
+        }
+      };
+
+      note.addEventListener('pointerup', endDrag);
+      note.addEventListener('pointercancel', endDrag);
+    }
 
     function switchTab(name) {
       document.getElementById('tab-notes').classList.toggle('active', name === 'notes');
@@ -207,6 +322,7 @@
     }
 
     async function fetchState(force = false) {
+      if (isDraggingMemo) return;
       try {
         const res = await fetch('/api/state', { cache: 'no-store' });
         const next = await res.json();
@@ -250,6 +366,7 @@
       img.style.width = `${w}px`;
       img.style.height = 'auto';
       document.getElementById('zoom-label').textContent = `${Math.round(zoom * 100)}%`;
+      positionMemoNotes();
     }
 
     function changeZoom(delta) {
@@ -257,14 +374,9 @@
       applyZoom();
     }
 
-    function closePopup() {
-      if (activePopup) { activePopup.remove(); activePopup = null; }
-    }
-
     function renderAnnotations() {
       const list = document.getElementById('annot-list');
       const pins = document.getElementById('pin-layer');
-      closePopup();
       list.innerHTML = '';
       pins.innerHTML = '';
       const annots = state.annotations || [];
@@ -286,27 +398,28 @@
         list.appendChild(card);
 
         if (a.type === 'Text') {
-          const pin = document.createElement('div');
-          pin.className = 'memo-pin';
-          pin.style.left = `${(a.x * 100).toFixed(2)}%`;
-          pin.style.top = `${(a.y * 100).toFixed(2)}%`;
-          pin.style.background = dot;
-          pin.textContent = '📝';
-          pin.title = a.content || 'Memo';
-          pin.onclick = (ev) => {
-            ev.stopPropagation();
-            if (activePopup) { closePopup(); return; }
-            const pop = document.createElement('div');
-            pop.className = 'memo-popup';
-            pop.style.left = `min(${(a.x * 100).toFixed(1)}%, calc(100% - 260px))`;
-            pop.style.top = `calc(${(a.y * 100).toFixed(1)}% + 16px)`;
-            pop.innerHTML = `<strong>${escapeHtml(a.title || 'Memo')}</strong>${escapeHtml(a.content || '')}`;
-            pins.appendChild(pop);
-            activePopup = pop;
-          };
-          pins.appendChild(pin);
+          const skin = MEMO_SKIN[a.color] || MEMO_SKIN.yellow;
+          const note = document.createElement('div');
+          note.className = 'memo-note';
+          note.dataset.x = a.x;
+          note.dataset.y = a.y;
+          note.style.background = skin.bg;
+          note.style.borderColor = skin.border;
+          note.style.maxWidth = `${memoMaxWidth(a.content)}px`;
+          note.style.left = `${(a.x * 100).toFixed(2)}%`;
+          note.style.top = `${(a.y * 100).toFixed(2)}%`;
+          note.innerHTML = `
+            <div class="memo-note-header">
+              <span class="memo-note-title">${escapeHtml(a.title || 'Memo')}</span>
+              <button class="memo-delete-btn" title="刪除 Memo" onclick="deleteAnnot(${a.page}, ${a.index})">✕</button>
+            </div>
+            <div class="memo-note-body">${escapeHtml(a.content || '')}</div>
+          `;
+          pins.appendChild(note);
+          setupMemoDrag(note, a);
         }
       });
+      positionMemoNotes();
     }
 
     function escapeHtml(s) {
@@ -480,7 +593,7 @@
 
       wrap.addEventListener('mousedown', (e) => {
         if (!circleMode || !state.path || e.button !== 0) return;
-        if (e.target.closest('.memo-pin') || e.target.closest('.memo-popup')) return;
+        if (e.target.closest('.memo-note')) return;
         e.preventDefault();
         dragStart = getRelPos(e);
         preview.style.left = `${dragStart.x}px`;
@@ -523,7 +636,6 @@
       });
     })();
 
-    document.addEventListener('click', () => closePopup());
     document.addEventListener('keydown', (e) => {
       const tag = (e.target.tagName || '').toLowerCase();
       if (tag === 'input' || tag === 'textarea' || tag === 'select') return;

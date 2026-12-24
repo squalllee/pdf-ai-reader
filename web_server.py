@@ -91,6 +91,14 @@ class MemoReq(BaseModel):
     title: str = "AI Note"
 
 
+class UpdateMemoReq(BaseModel):
+    x: float | None = None
+    y: float | None = None
+    content: str | None = None
+    color: str | None = None
+    title: str | None = None
+
+
 class ChatReq(BaseModel):
     message: str
     use_vision: bool = False
@@ -367,6 +375,24 @@ def api_memo(req: MemoReq) -> dict[str, Any]:
         state = session.get_state()
         target = req.page if req.page is not None else state["current_page"]
         return session.add_memo(target, req.content, req.anchor_text, req.x, req.y, req.color, req.title)
+    except (FileNotFoundError, ValueError) as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.patch("/api/memo/{page}/{index}")
+def api_update_memo(page: int, index: int, req: UpdateMemoReq) -> dict[str, Any]:
+    try:
+        return session.update_memo(
+            page,
+            index,
+            x=req.x,
+            y=req.y,
+            content=req.content,
+            color=req.color,
+            title=req.title,
+        )
+    except IndexError as e:
+        raise HTTPException(status_code=404, detail=str(e))
     except (FileNotFoundError, ValueError) as e:
         raise HTTPException(status_code=400, detail=str(e))
 
