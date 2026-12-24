@@ -604,7 +604,10 @@ class PDFSession:
                 anchor = (anchor_text or "").strip()
                 if anchor and len((page_obj.get_text("text") or "").strip()) < 30:
                     doc.close()
-                    self.ocr_page(page=target)
+                    try:
+                        self.ocr_page(page=target)
+                    except (ImportError, RuntimeError):
+                        pass
                     doc = fitz.open(path)
                     page_obj = doc[target - 1]
                 pr = page_obj.rect

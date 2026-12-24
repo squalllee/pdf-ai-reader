@@ -3,77 +3,132 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PDF AI Reader</title>
+  <title>PDF Reader</title>
   <style>
     :root {
-      --bg: #0f1115;
-      --panel: #171a21;
-      --panel-2: #1f2430;
-      --border: #2c3342;
-      --text: #e6eaf2;
-      --muted: #8f9ab0;
-      --accent: #4f8cff;
-      --accent-hover: #3b78f0;
-      --danger: #ff5d5d;
+      --bg: #f4f5f7;
+      --surface: #ffffff;
+      --surface-2: #fafbfc;
+      --border: #e4e7eb;
+      --border-strong: #d5dae0;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --accent: #0f766e;
+      --accent-hover: #0d655e;
+      --accent-soft: #e7f2f0;
+      --danger: #b42318;
+      --radius: 8px;
     }
     * { box-sizing: border-box; }
-    html, body { margin: 0; height: 100%; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", "Noto Sans TC", sans-serif; background: var(--bg); color: var(--text); }
-    body { display: flex; flex-direction: column; overflow: hidden; }
-    header {
-      display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-      padding: 10px 14px; background: var(--panel); border-bottom: 1px solid var(--border);
+    html, body { margin: 0; height: 100%; color: var(--text); background: var(--bg); }
+    body {
+      display: flex; flex-direction: column; overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", "Noto Sans TC", sans-serif;
     }
-    .brand { font-weight: 700; margin-right: 6px; color: #fff; font-size: 14px; }
     input[type="text"], input[type="number"], textarea, select {
-      background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
-      border-radius: 6px; padding: 6px 10px; font-size: 13px; outline: none;
+      background: var(--surface); color: var(--text); border: 1px solid var(--border-strong);
+      border-radius: var(--radius); padding: 7px 10px; font-size: 13px; outline: none;
     }
-    input[type="text"]:focus, input[type="number"]:focus, textarea:focus { border-color: var(--accent); }
+    input[type="text"]:focus, input[type="number"]:focus, textarea:focus {
+      border-color: var(--accent); box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.12);
+    }
+    textarea { resize: vertical; line-height: 1.5; }
     button {
-      background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
-      border-radius: 6px; padding: 6px 10px; font-size: 13px; cursor: pointer;
+      background: var(--surface); color: var(--text); border: 1px solid var(--border-strong);
+      border-radius: var(--radius); padding: 7px 11px; font-size: 13px; cursor: pointer;
+      transition: background .12s ease, border-color .12s ease;
     }
-    button:hover { background: #293040; }
+    button:hover { background: var(--surface-2); }
+    button:disabled { opacity: .55; cursor: default; }
     button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
     button.primary:hover { background: var(--accent-hover); }
-    button.danger { color: var(--danger); }
-    .spacer { flex: 1; }
-    .path-input { width: 280px; max-width: 32vw; }
-    .page-input { width: 58px; text-align: center; }
-    main { display: flex; flex: 1; min-height: 0; overflow: hidden; }
-    #viewer {
-      flex: 1; overflow: auto; display: flex; justify-content: center; align-items: flex-start;
-      padding: 20px; background: #0b0d11;
+    button.icon { padding: 7px 9px; line-height: 1; }
+
+    /* ── Top bar ─────────────────────────────────────────── */
+    header {
+      display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+      padding: 10px 16px; background: var(--surface); border-bottom: 1px solid var(--border);
     }
+    .brand { display: flex; align-items: center; gap: 7px; font-weight: 700; font-size: 14px; margin-right: 4px; }
+    .brand svg { width: 18px; height: 18px; color: var(--accent); }
+    .path-input { width: 300px; max-width: 30vw; }
+    .seg {
+      display: flex; align-items: center; gap: 2px;
+      border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); padding: 2px;
+    }
+    .seg button { border: none; background: transparent; padding: 5px 9px; }
+    .seg button:hover { background: var(--surface-2); }
+    .page-field { display: flex; align-items: center; gap: 4px; padding: 0 6px; font-size: 13px; color: var(--muted); }
+    .page-input { width: 46px; text-align: center; border: none; padding: 5px 2px; font-weight: 600; color: var(--text); }
+    .page-input:focus { box-shadow: none; }
+    #zoom-label { width: 46px; text-align: center; font-size: 12px; color: var(--muted); }
+    .spacer { flex: 1; }
+    #ocr-btn.busy { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+
+    /* ── Layout ──────────────────────────────────────────── */
+    main { display: flex; flex: 1; min-height: 0; overflow: hidden; }
+
+    /* Thumbnail rail */
+    #rail {
+      width: 190px; min-width: 150px; background: var(--surface);
+      border-right: 1px solid var(--border); display: flex; flex-direction: column;
+    }
+    .rail-head {
+      padding: 12px 14px 8px; font-size: 11px; letter-spacing: .08em;
+      text-transform: uppercase; color: var(--muted);
+    }
+    #thumb-list { flex: 1; overflow-y: auto; padding: 0 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+    .thumb {
+      display: block; padding: 0; border: none; background: transparent; cursor: pointer;
+      border-radius: 4px;
+    }
+    .thumb img {
+      display: block; width: 100%; background: var(--surface);
+      border: 1px solid var(--border-strong); border-radius: 4px;
+      box-shadow: 0 1px 2px rgba(16, 24, 40, .05);
+    }
+    .thumb-label { display: block; margin-top: 5px; font-size: 11px; color: var(--muted); text-align: center; }
+    .thumb.active img { border: 2px solid var(--accent); background: var(--accent-soft); }
+    .thumb.active .thumb-label { color: var(--accent); font-weight: 600; }
+    #rail-empty { padding: 0 14px; font-size: 12px; color: var(--muted); line-height: 1.6; }
+
+    /* Viewer */
+    #viewer { flex: 1; overflow: auto; padding: 18px 24px 32px; display: flex; flex-direction: column; align-items: center; }
+    .page-meta {
+      width: 100%; max-width: 940px; display: flex; justify-content: space-between; gap: 12px;
+      margin-bottom: 10px; font-size: 11px; letter-spacing: .04em; color: var(--muted);
+    }
+    #doc-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #page-indicator { white-space: nowrap; }
     #page-wrap {
-      position: relative; display: inline-block; box-shadow: 0 8px 32px rgba(0,0,0,0.55);
-      background: #fff; border-radius: 3px; line-height: 0;
+      position: relative; display: inline-block; background: #fff; line-height: 0;
+      border: 1px solid var(--border); border-radius: 4px;
+      box-shadow: 0 4px 16px rgba(16, 24, 40, .08);
     }
     #page-img { display: block; max-width: none; -webkit-user-drag: none; user-select: none; }
     #page-wrap.circle-active { cursor: crosshair; }
     #circle-preview {
       position: absolute; display: none; pointer-events: none; z-index: 25;
-      border: 2px dashed #ff3b30; border-radius: 50%; background: rgba(255, 59, 48, 0.08);
+      border: 2px dashed #dc2626; border-radius: 50%; background: rgba(220, 38, 38, .07);
     }
-    button.active-tool { background: #b83232; border-color: #ff5d5d; color: #fff; }
-    #empty-state {
-      color: var(--muted); text-align: center; margin-top: 120px; font-size: 14px; line-height: 1.8;
-    }
+    #empty-state { color: var(--muted); text-align: center; margin-top: 120px; font-size: 14px; line-height: 1.9; }
+    #empty-state code { background: var(--surface); border: 1px solid var(--border); border-radius: 4px; padding: 1px 5px; }
+
     .memo-note {
       position: absolute; z-index: 30;
       width: max-content; min-width: 110px; max-width: 300px;
       min-height: 44px; max-height: 260px; overflow-y: auto; overflow-x: hidden;
       border: 1px solid #d9bb2e; border-left-width: 4px; border-radius: 6px;
-      box-shadow: 0 6px 18px rgba(0,0,0,0.35);
+      box-shadow: 0 4px 14px rgba(16, 24, 40, .16);
       background: #fff9c9; color: #241f0c;
       font-size: 12px; line-height: 1.5;
       cursor: grab; touch-action: none; user-select: none;
     }
-    .memo-note.dragging { z-index: 45; cursor: grabbing; box-shadow: 0 12px 30px rgba(0,0,0,0.5); }
+    .memo-note.dragging { z-index: 45; cursor: grabbing; box-shadow: 0 10px 26px rgba(16, 24, 40, .28); }
     .memo-note-header {
       display: flex; align-items: center; justify-content: space-between; gap: 6px;
       padding: 3px 6px; font-size: 11px; font-weight: 700;
-      border-bottom: 1px solid rgba(0,0,0,0.14); cursor: grab;
+      border-bottom: 1px solid rgba(0, 0, 0, .12); cursor: grab;
     }
     .memo-note.dragging .memo-note-header { cursor: grabbing; }
     .memo-note-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -81,66 +136,104 @@
       padding: 0 3px; border: none; background: transparent; color: #7a2b1b;
       font-size: 13px; line-height: 1.4; cursor: pointer;
     }
-    .memo-delete-btn:hover { background: rgba(0,0,0,0.1); }
+    .memo-delete-btn:hover { background: rgba(0, 0, 0, .08); }
     .memo-note-body {
       padding: 5px 7px;
       white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word;
     }
+
+    /* Right panel */
     aside {
-      width: 360px; min-width: 280px; background: var(--panel);
+      width: 344px; min-width: 280px; background: var(--surface);
       border-left: 1px solid var(--border); display: flex; flex-direction: column;
     }
     .tabs { display: flex; border-bottom: 1px solid var(--border); }
     .tab {
-      flex: 1; text-align: center; padding: 10px; font-size: 13px; cursor: pointer;
+      flex: 1; text-align: center; padding: 12px 8px; font-size: 13px; cursor: pointer;
       color: var(--muted); border-bottom: 2px solid transparent;
     }
-    .tab.active { color: #fff; border-bottom-color: var(--accent); font-weight: 600; }
-    .tab-body { flex: 1; display: none; flex-direction: column; min-height: 0; padding: 12px; gap: 10px; overflow: hidden; }
+    .tab:hover { background: var(--surface-2); }
+    .tab.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
+    .tab-body { flex: 1; display: none; flex-direction: column; min-height: 0; overflow: hidden; }
     .tab-body.active { display: flex; }
-    .scroll-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
-    .card {
-      background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px;
-      padding: 10px; font-size: 12px; line-height: 1.5;
+    .scroll-list { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+    .empty-note { padding: 6px 2px; font-size: 12px; color: var(--muted); }
+
+    .annot {
+      background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--dot, var(--border-strong));
+      border-radius: var(--radius); padding: 10px 12px; font-size: 12px; line-height: 1.55;
+      overflow-wrap: anywhere; word-break: break-word;
     }
-    .card-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; gap: 6px; }
-    .badge { padding: 2px 6px; border-radius: 4px; font-size: 11px; background: #2c3548; color: #c7d4ee; }
-    .quick-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-    .quick-actions button { font-size: 12px; padding: 5px 8px; }
-    .chat-msg {
-      padding: 9px 11px; border-radius: 8px; font-size: 13px; line-height: 1.55; white-space: pre-wrap;
+    .annot-head { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; }
+    .annot-meta { font-size: 11px; color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .chip {
+      padding: 2px 7px; border-radius: 5px; font-size: 11px; font-weight: 600;
+      background: var(--accent-soft); color: var(--accent); font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     }
-    .chat-msg.user { background: #24365a; align-self: flex-end; max-width: 90%; }
-    .chat-msg.assistant { background: var(--panel-2); border: 1px solid var(--border); align-self: flex-start; max-width: 96%; }
-    .chat-msg.meta { background: #1c2d23; border: 1px solid #2e5940; color: #9be4b7; font-size: 11px; }
-    .composer { display: flex; flex-direction: column; gap: 6px; }
-    .composer textarea { width: 100%; resize: vertical; min-height: 62px; }
-    .row { display: flex; gap: 6px; align-items: center; }
-    .status { font-size: 11px; color: var(--muted); }
+    .annot-del {
+      margin-left: auto; border: none; background: transparent; color: var(--muted);
+      font-size: 11px; padding: 2px 4px;
+    }
+    .annot-del:hover { color: var(--danger); background: transparent; text-decoration: underline; }
+
+    .memo-form { border-top: 1px solid var(--border); padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+    .memo-form-title { font-size: 12px; font-weight: 600; }
+    .memo-form label { font-size: 11px; color: var(--muted); }
+    .color-row { display: flex; align-items: center; gap: 7px; margin-top: 2px; }
+    .color-dot {
+      width: 20px; height: 20px; padding: 0; border-radius: 50%;
+      border: 2px solid var(--surface); box-shadow: 0 0 0 1px var(--border-strong);
+    }
+    .color-dot:hover { background-image: none; filter: brightness(.95); }
+    .color-dot.active { box-shadow: 0 0 0 2px var(--accent); }
+    .color-row .spacer { flex: 1; }
+    .color-row button.primary { padding: 7px 14px; }
+    .memo-hint { min-height: 15px; font-size: 11px; color: var(--muted); }
+    .memo-hint.ok { color: var(--accent); }
+    .memo-hint.bad { color: var(--danger); }
   </style>
 </head>
 <body>
   <header>
-    <span class="brand">PDF AI Reader</span>
+    <span class="brand">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3v5h5"/><path d="M6 3h8l5 5v13H6z"/><path d="M9 13h7"/><path d="M9 17h5"/></svg>
+      PDF Reader
+    </span>
     <input id="pdf-path" class="path-input" type="text" placeholder="/path/to/file.pdf" />
     <button onclick="openPdf()">開啟</button>
-    <button onclick="document.getElementById('upload-input').click()">上傳 PDF</button>
+    <button class="primary" onclick="document.getElementById('upload-input').click()">上傳 PDF</button>
     <input id="upload-input" type="file" accept="application/pdf" style="display:none" onchange="uploadPdf(this)" />
     <span class="spacer"></span>
-    <button onclick="prevPage()">上一頁</button>
-    <input id="page-num" class="page-input" type="number" min="1" value="1" onchange="gotoPageInput()" />
-    <span id="page-total" style="font-size:13px;color:var(--muted)">/ 0</span>
-    <button onclick="nextPage()">下一頁</button>
-    <button onclick="changeZoom(-0.15)">-</button>
-    <span id="zoom-label" style="font-size:12px;width:42px;text-align:center">100%</span>
-    <button onclick="changeZoom(0.15)">+</button>
+    <span class="seg">
+      <button class="icon" onclick="prevPage()" title="上一頁">‹</button>
+      <span class="page-field">
+        <input id="page-num" class="page-input" type="number" min="1" value="1" onchange="gotoPageInput()" />
+        <span id="page-total">/ 0</span>
+      </span>
+      <button class="icon" onclick="nextPage()" title="下一頁">›</button>
+    </span>
+    <span class="seg">
+      <button class="icon" onclick="changeZoom(-0.15)" title="縮小">−</button>
+      <span id="zoom-label">100%</span>
+      <button class="icon" onclick="changeZoom(0.15)" title="放大">＋</button>
+    </span>
     <button onclick="rotatePage(90)">旋轉 90°</button>
     <button id="circle-btn" onclick="toggleCircleMode()">圈選模式</button>
     <button id="ocr-btn" onclick="ocrCurrentPage()">OCR 補文字層</button>
   </header>
 
   <main>
+    <nav id="rail">
+      <div class="rail-head">頁面縮圖</div>
+      <div id="rail-empty">尚未開啟 PDF</div>
+      <div id="thumb-list"></div>
+    </nav>
+
     <section id="viewer">
+      <div class="page-meta">
+        <span id="doc-title">尚未開啟文件</span>
+        <span id="page-indicator">— / —</span>
+      </div>
       <div id="empty-state">
         尚未開啟 PDF<br />
         請在上方輸入本機路徑按「開啟」，或點擊「上傳 PDF」。<br />
@@ -155,46 +248,32 @@
 
     <aside>
       <div class="tabs">
-        <div id="tab-notes" class="tab active" onclick="switchTab('notes')">筆記 / 重點</div>
-        <div id="tab-ai" class="tab" onclick="switchTab('ai')">AI 助手</div>
+        <div id="tab-focus" class="tab" onclick="switchTab('focus')">重點</div>
+        <div id="tab-memo" class="tab active" onclick="switchTab('memo')">Memo</div>
       </div>
 
-      <div id="panel-notes" class="tab-body active">
-        <div id="annot-list" class="scroll-list"></div>
-        <div class="card">
-          <div style="font-weight:600;margin-bottom:6px">手動新增 Memo</div>
-          <div class="composer">
-            <input id="memo-anchor" type="text" placeholder="錨點關鍵字（選填）" />
-            <textarea id="memo-content" placeholder="輸入便利貼筆記內容..."></textarea>
-            <div class="row">
-              <select id="memo-color">
-                <option value="yellow">黃色</option>
-                <option value="green">綠色</option>
-                <option value="blue">藍色</option>
-                <option value="pink">粉紅</option>
-                <option value="orange">橘色</option>
-              </select>
-              <button class="primary" style="flex:1" onclick="addManualMemo()">貼到本頁</button>
-            </div>
-          </div>
-        </div>
+      <div id="panel-focus" class="tab-body">
+        <div id="focus-list" class="scroll-list"></div>
       </div>
 
-      <div id="panel-ai" class="tab-body">
-        <div class="quick-actions">
-          <button onclick="quickAI('請用條列式摘要本頁重點。', false)">摘要本頁</button>
-          <button onclick="quickAI('請找出本頁最重要的 2~3 個關鍵句，呼叫 add_highlight 畫重點，並呼叫 add_memo 貼上簡短重點 Memo。', false)">畫重點並貼 Memo</button>
-          <button onclick="quickAI('請辨識這張掃描頁面的文字與重點，並幫我用 add_memo 貼上本頁摘要筆記。', true)">辨識掃描頁</button>
-        </div>
-        <div id="chat-log" class="scroll-list"></div>
-        <div class="composer">
-          <textarea id="chat-input" placeholder="詢問 AI、要求畫重點、貼 Memo 或翻頁..."></textarea>
-          <div class="row">
-            <label class="status" style="display:flex;align-items:center;gap:4px">
-              <input id="use-vision" type="checkbox" /> 附上頁面影像
-            </label>
+      <div id="panel-memo" class="tab-body active">
+        <div id="memo-list" class="scroll-list"></div>
+        <div class="memo-form">
+          <div class="memo-form-title">手動新增 Memo</div>
+          <label for="memo-anchor">錨點（選填）</label>
+          <input id="memo-anchor" type="text" placeholder="例如：Group Commit" />
+          <label for="memo-content">筆記內容</label>
+          <textarea id="memo-content" rows="3" placeholder="輸入筆記內容..."></textarea>
+          <div id="memo-hint" class="memo-hint"></div>
+          <div class="color-row">
+            <button class="color-dot active" style="background:#ffeb3b" onclick="setMemoColor('yellow', this)" title="黃色"></button>
+            <button class="color-dot" style="background:#66de73" onclick="setMemoColor('green', this)" title="綠色"></button>
+            <button class="color-dot" style="background:#5ab8ff" onclick="setMemoColor('blue', this)" title="藍色"></button>
+            <button class="color-dot" style="background:#ff8cbf" onclick="setMemoColor('pink', this)" title="粉紅"></button>
+            <button class="color-dot" style="background:#ffad40" onclick="setMemoColor('orange', this)" title="橘色"></button>
+            <input id="memo-color" type="hidden" value="yellow" />
             <span class="spacer"></span>
-            <button id="send-btn" class="primary" onclick="sendChat()">送出</button>
+            <button class="primary" onclick="addManualMemo()">貼到本頁</button>
           </div>
         </div>
       </div>
@@ -206,12 +285,6 @@
       yellow: '#ffeb3b', green: '#66de73', blue: '#5ab8ff',
       pink: '#ff8cbf', red: '#ff6b6b', orange: '#ffad40', purple: '#c285fa'
     };
-    let state = { path: null, filename: null, page_count: 0, current_page: 0, revision: -1, annotations: [] };
-    let zoom = 1.0;
-    let baseWidth = 0;
-    let chatHistory = [];
-    let isDraggingMemo = false;
-
     const MEMO_SKIN = {
       yellow: { bg: '#fff9c9', border: '#d9bb2e' },
       green: { bg: '#e2f8e4', border: '#4fae57' },
@@ -221,6 +294,20 @@
       orange: { bg: '#ffedd8', border: '#d9913c' },
       purple: { bg: '#efe4ff', border: '#8f6bd0' }
     };
+    // Text 是便利貼（頁面常駐便條紙）；Highlight／Circle 等標記歸「重點」分頁
+    const MEMO_TYPES = new Set(['Text']);
+    let state = { path: null, filename: null, page_count: 0, current_page: 0, revision: -1, annotations: [] };
+    let zoom = 1.0;
+    let baseWidth = 0;
+    let isDraggingMemo = false;
+    let thumbKey = null;
+    let thumbObserver = null;
+    let imgLoadSeq = 0;
+
+    async function readErrorDetail(res, fallback) {
+      const data = await res.json().catch(() => null);
+      return (data && data.detail) || `${fallback}（HTTP ${res.status}）`;
+    }
 
     function memoMaxWidth(text) {
       const n = String(text || '').replace(/\s/g, '').length;
@@ -251,7 +338,6 @@
 
       note.addEventListener('pointerdown', (e) => {
         if (e.button !== 0 || e.target.closest('.memo-delete-btn')) return;
-        const rect = img.getBoundingClientRect();
         pressed = true;
         dragging = false;
         startX = e.clientX;
@@ -296,15 +382,16 @@
             method: 'PATCH', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ x: +newX.toFixed(4), y: +newY.toFixed(4) })
           });
-          if (!res.ok) throw new Error((await res.json()).detail || 'HTTP ' + res.status);
+          if (!res.ok) throw new Error(await readErrorDetail(res, '儲存失敗'));
           a.x = newX;
           a.y = newY;
+          isDraggingMemo = false;
           await fetchState(true);
         } catch (err) {
           note.dataset.x = origX;
           note.dataset.y = origY;
           positionMemoNotes();
-          alert(`Memo 位置儲存失敗：${err.message}`);
+          memoHint(`Memo 位置儲存失敗：${err.message}`, 'bad');
         } finally {
           isDraggingMemo = false;
         }
@@ -315,10 +402,16 @@
     }
 
     function switchTab(name) {
-      document.getElementById('tab-notes').classList.toggle('active', name === 'notes');
-      document.getElementById('tab-ai').classList.toggle('active', name === 'ai');
-      document.getElementById('panel-notes').classList.toggle('active', name === 'notes');
-      document.getElementById('panel-ai').classList.toggle('active', name === 'ai');
+      document.getElementById('tab-focus').classList.toggle('active', name === 'focus');
+      document.getElementById('tab-memo').classList.toggle('active', name === 'memo');
+      document.getElementById('panel-focus').classList.toggle('active', name === 'focus');
+      document.getElementById('panel-memo').classList.toggle('active', name === 'memo');
+    }
+
+    function setMemoColor(color, btn) {
+      document.getElementById('memo-color').value = color;
+      document.querySelectorAll('.color-dot').forEach((d) => d.classList.remove('active'));
+      btn.classList.add('active');
     }
 
     async function fetchState(force = false) {
@@ -338,26 +431,117 @@
     function renderState() {
       const empty = document.getElementById('empty-state');
       const wrap = document.getElementById('page-wrap');
-      const img = document.getElementById('page-img');
+      const meta = document.querySelector('.page-meta');
       if (!state.path) {
         empty.style.display = 'block';
         wrap.style.display = 'none';
+        meta.style.display = 'none';
         document.getElementById('page-total').textContent = '/ 0';
+        document.getElementById('doc-title').textContent = '尚未開啟文件';
+        document.getElementById('page-indicator').textContent = '— / —';
+        thumbKey = null;
+        renderThumbnails();
         renderAnnotations();
         return;
       }
+      meta.style.display = 'flex';
       empty.style.display = 'none';
       wrap.style.display = 'inline-block';
       document.getElementById('pdf-path').value = state.path;
       document.getElementById('page-num').value = state.current_page;
       document.getElementById('page-num').max = state.page_count;
       document.getElementById('page-total').textContent = `/ ${state.page_count}`;
-      img.onload = () => {
-        if (!baseWidth || img.naturalWidth > 0) baseWidth = Math.min(img.naturalWidth, 920);
+      document.getElementById('doc-title').textContent = state.filename || state.path;
+      document.getElementById('page-indicator').textContent =
+        `第 ${state.current_page} 頁 / 共 ${state.page_count} 頁`;
+      setPageImage(`/api/page/${state.current_page}/image?dpi=150&rev=${state.revision}&t=${Date.now()}`);
+      renderThumbnails();
+      renderAnnotations();
+    }
+
+    // 先預載再換 src，翻頁時舊頁留在畫面，不會閃白
+    function setPageImage(url) {
+      const seq = ++imgLoadSeq;
+      const img = document.getElementById('page-img');
+      const pre = new Image();
+      pre.onload = () => {
+        if (seq !== imgLoadSeq) return;
+        if (pre.naturalWidth > 0) baseWidth = Math.min(pre.naturalWidth, 900);
+        img.onload = () => {
+          if (seq === imgLoadSeq) positionMemoNotes();
+        };
+        img.src = url;
         applyZoom();
       };
-      img.src = `/api/page/${state.current_page}/image?dpi=150&rev=${state.revision}&t=${Date.now()}`;
-      renderAnnotations();
+      pre.src = url;
+    }
+
+    /* ── Thumbnail rail ─────────────────────────────────── */
+    function renderThumbnails() {
+      const list = document.getElementById('thumb-list');
+      const empty = document.getElementById('rail-empty');
+      const count = state.path ? state.page_count : 0;
+      if (!count) {
+        thumbKey = null;
+        list.innerHTML = '';
+        empty.style.display = 'block';
+        return;
+      }
+      empty.style.display = 'none';
+      // 換頁也會 bump revision，所以 key 不能含 revision，否則每次換頁都重建整條縮圖欄
+      const key = `${state.path}|${count}`;
+      if (key === thumbKey) {
+        markActiveThumb();
+        return;
+      }
+      thumbKey = key;
+      list.innerHTML = '';
+      if (thumbObserver) thumbObserver.disconnect();
+      thumbObserver = new IntersectionObserver((entries) => {
+        entries.forEach((entry) => {
+          if (!entry.isIntersecting) return;
+          const img = entry.target;
+          img.src = img.dataset.src;
+          thumbObserver.unobserve(img);
+        });
+      }, { root: list, rootMargin: '200px 0px' });
+
+      for (let p = 1; p <= count; p++) {
+        const btn = document.createElement('button');
+        btn.className = 'thumb';
+        btn.dataset.page = String(p);
+        btn.onclick = () => gotoPage(p);
+        const img = document.createElement('img');
+        img.alt = `第 ${p} 頁縮圖`;
+        img.dataset.src = `/api/page/${p}/image?dpi=72&t=${Date.now()}`;
+        const label = document.createElement('span');
+        label.className = 'thumb-label';
+        label.textContent = `P.${String(p).padStart(2, '0')}`;
+        btn.append(img, label);
+        list.appendChild(btn);
+        thumbObserver.observe(img);
+      }
+      markActiveThumb();
+    }
+
+    function markActiveThumb() {
+      const list = document.getElementById('thumb-list');
+      let active = null;
+      list.querySelectorAll('.thumb').forEach((t) => {
+        const on = Number(t.dataset.page) === state.current_page;
+        t.classList.toggle('active', on);
+        if (on) active = t;
+      });
+      if (active) active.scrollIntoView({ block: 'nearest' });
+    }
+
+    // 旋轉、加減標註只改變單頁外觀，重建整條縮圖欄太貴，只換該頁的圖
+    function refreshThumb(page) {
+      const img = document.querySelector(`.thumb[data-page="${page}"] img`);
+      if (!img) return;
+      const src = `/api/page/${page}/image?dpi=72&t=${Date.now()}`;
+      img.dataset.src = src;
+      img.src = src;
     }
 
     function applyZoom() {
@@ -375,51 +559,62 @@
     }
 
     function renderAnnotations() {
-      const list = document.getElementById('annot-list');
+      const focusList = document.getElementById('focus-list');
+      const memoList = document.getElementById('memo-list');
       const pins = document.getElementById('pin-layer');
-      list.innerHTML = '';
+      focusList.innerHTML = '';
+      memoList.innerHTML = '';
       pins.innerHTML = '';
       const annots = state.annotations || [];
-      if (!annots.length) {
-        list.innerHTML = '<div class="status" style="padding:8px">本頁目前沒有重點或 Memo。</div>';
-        return;
-      }
-      annots.forEach((a) => {
-        const card = document.createElement('div');
-        card.className = 'card';
-        const dot = COLOR_HEX[a.color] || '#ffeb3b';
-        card.innerHTML = `
-          <div class="card-head">
-            <span><span class="badge" style="border-left:4px solid ${dot}">${a.type}</span> ${escapeHtml(a.title || '')}</span>
-            <button class="danger" style="padding:2px 6px;font-size:11px" onclick="deleteAnnot(${a.page}, ${a.index})">刪除</button>
-          </div>
-          <div>${escapeHtml(a.content || '（無文字備註）')}</div>
-        `;
-        list.appendChild(card);
+      const memos = annots.filter((a) => MEMO_TYPES.has(a.type));
+      const focus = annots.filter((a) => !MEMO_TYPES.has(a.type));
 
-        if (a.type === 'Text') {
-          const skin = MEMO_SKIN[a.color] || MEMO_SKIN.yellow;
-          const note = document.createElement('div');
-          note.className = 'memo-note';
-          note.dataset.x = a.x;
-          note.dataset.y = a.y;
-          note.style.background = skin.bg;
-          note.style.borderColor = skin.border;
-          note.style.maxWidth = `${memoMaxWidth(a.content)}px`;
-          note.style.left = `${(a.x * 100).toFixed(2)}%`;
-          note.style.top = `${(a.y * 100).toFixed(2)}%`;
-          note.innerHTML = `
-            <div class="memo-note-header">
-              <span class="memo-note-title">${escapeHtml(a.title || 'Memo')}</span>
-              <button class="memo-delete-btn" title="刪除 Memo" onclick="deleteAnnot(${a.page}, ${a.index})">✕</button>
-            </div>
-            <div class="memo-note-body">${escapeHtml(a.content || '')}</div>
-          `;
-          pins.appendChild(note);
-          setupMemoDrag(note, a);
-        }
+      if (!memos.length) memoList.innerHTML = '<div class="empty-note">本頁目前沒有 Memo。</div>';
+      if (!focus.length) focusList.innerHTML = '<div class="empty-note">本頁目前沒有圈選或畫重點。</div>';
+
+      memos.forEach((a) => memoList.appendChild(buildAnnotCard(a, true)));
+      focus.forEach((a) => focusList.appendChild(buildAnnotCard(a, false)));
+
+      memos.forEach((a) => {
+        const skin = MEMO_SKIN[a.color] || MEMO_SKIN.yellow;
+        const note = document.createElement('div');
+        note.className = 'memo-note';
+        note.dataset.x = a.x;
+        note.dataset.y = a.y;
+        note.style.background = skin.bg;
+        note.style.borderColor = skin.border;
+        note.style.maxWidth = `${memoMaxWidth(a.content)}px`;
+        note.style.left = `${(a.x * 100).toFixed(2)}%`;
+        note.style.top = `${(a.y * 100).toFixed(2)}%`;
+        note.innerHTML = `
+          <div class="memo-note-header">
+            <span class="memo-note-title">${escapeHtml(a.title || 'Memo')}</span>
+            <button class="memo-delete-btn" title="刪除 Memo" onclick="deleteAnnot(${a.page}, ${a.index})">✕</button>
+          </div>
+          <div class="memo-note-body">${escapeHtml(a.content || '')}</div>
+        `;
+        pins.appendChild(note);
+        setupMemoDrag(note, a);
       });
       positionMemoNotes();
+    }
+
+    function buildAnnotCard(a, showChip) {
+      const card = document.createElement('div');
+      card.className = 'annot';
+      card.style.setProperty('--dot', COLOR_HEX[a.color] || '#d5dae0');
+      const chip = showChip && a.title
+        ? `<span class="chip">${escapeHtml(a.title)}</span>`
+        : '';
+      card.innerHTML = `
+        <div class="annot-head">
+          <span class="annot-meta">P.${String(a.page).padStart(2, '0')} · (${Math.round(a.x * 1000)}, ${Math.round(a.y * 1000)})</span>
+          ${chip}
+          <button class="annot-del" onclick="deleteAnnot(${a.page}, ${a.index})">刪除</button>
+        </div>
+        <div>${escapeHtml(a.content || '（無文字備註）')}</div>
+      `;
+      return card;
     }
 
     function escapeHtml(s) {
@@ -430,7 +625,7 @@
       const p = document.getElementById('pdf-path').value.trim();
       if (!p) return;
       const res = await fetch('/api/open', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: p }) });
-      if (!res.ok) { alert((await res.json()).detail || '開啟失敗'); return; }
+      if (!res.ok) { alert(await readErrorDetail(res, '開啟失敗')); return; }
       state = await res.json();
       renderState();
     }
@@ -441,7 +636,7 @@
       fd.append('file', input.files[0]);
       const res = await fetch('/api/upload', { method: 'POST', body: fd });
       input.value = '';
-      if (!res.ok) { alert((await res.json()).detail || '上傳失敗'); return; }
+      if (!res.ok) { alert(await readErrorDetail(res, '上傳失敗')); return; }
       state = await res.json();
       renderState();
     }
@@ -464,7 +659,8 @@
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ angle, page: state.current_page })
       });
-      if (!res.ok) { alert((await res.json()).detail || '旋轉失敗'); return; }
+      if (!res.ok) { alert(await readErrorDetail(res, '旋轉失敗')); return; }
+      refreshThumb(state.current_page);
       await fetchState(true);
     }
 
@@ -473,94 +669,70 @@
       const btn = document.getElementById('ocr-btn');
       const prev = btn.textContent;
       btn.disabled = true;
+      btn.classList.add('busy');
       btn.textContent = 'OCR 中...';
       try {
         const res = await fetch('/api/ocr', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ page: state.current_page, language: 'chi_tra+eng', dpi: 200 })
         });
+        if (!res.ok) { alert(await readErrorDetail(res, 'OCR 失敗')); return; }
         const data = await res.json();
-        if (!res.ok) { alert(data.detail || 'OCR 失敗'); return; }
         alert(`第 ${data.page} 頁 OCR 完成，已補入 ${data.words_added} 個字詞！`);
         await fetchState(true);
       } finally {
         btn.disabled = false;
+        btn.classList.remove('busy');
         btn.textContent = prev;
       }
     }
 
+    let memoHintTimer = null;
+
+    function memoHint(msg, kind = '') {
+      const el = document.getElementById('memo-hint');
+      el.textContent = msg;
+      el.className = `memo-hint ${kind}`.trim();
+      clearTimeout(memoHintTimer);
+      memoHintTimer = setTimeout(() => { el.textContent = ''; }, 3000);
+    }
+
     async function addManualMemo() {
-      if (!state.path) return;
-      const content = document.getElementById('memo-content').value.trim();
+      const contentEl = document.getElementById('memo-content');
+      const content = contentEl.value.trim();
+      if (!state.path) { memoHint('請先開啟 PDF', 'bad'); return; }
+      if (!content) { memoHint('請輸入筆記內容', 'bad'); contentEl.focus(); return; }
       const anchor_text = document.getElementById('memo-anchor').value.trim();
       const color = document.getElementById('memo-color').value;
-      if (!content) return;
-      const res = await fetch('/api/memo', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ page: state.current_page, content, anchor_text, color, title: 'Memo' })
-      });
-      if (!res.ok) { alert((await res.json()).detail || '新增失敗'); return; }
-      document.getElementById('memo-content').value = '';
-      document.getElementById('memo-anchor').value = '';
-      await fetchState(true);
+      const btn = document.querySelector('.memo-form button.primary');
+      btn.disabled = true;
+      try {
+        const res = await fetch('/api/memo', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ page: state.current_page, content, anchor_text, color, title: 'Memo' })
+        });
+        if (!res.ok) {
+          memoHint(await readErrorDetail(res, '新增失敗'), 'bad');
+          return;
+        }
+        contentEl.value = '';
+        document.getElementById('memo-anchor').value = '';
+        switchTab('memo');
+        memoHint(`已貼到第 ${state.current_page} 頁`, 'ok');
+        refreshThumb(state.current_page);
+        await fetchState(true);
+      } catch (e) {
+        memoHint(`連線錯誤：${e.message}`, 'bad');
+      } finally {
+        btn.disabled = false;
+      }
     }
 
     async function deleteAnnot(page, index) {
       const res = await fetch(`/api/annotation/${page}/${index}`, { method: 'DELETE' });
-      if (!res.ok) { alert((await res.json()).detail || '刪除失敗'); return; }
+      if (!res.ok) { alert(await readErrorDetail(res, '刪除失敗')); return; }
+      refreshThumb(page);
       await fetchState(true);
-    }
-
-    function appendChat(role, text) {
-      const log = document.getElementById('chat-log');
-      const div = document.createElement('div');
-      div.className = `chat-msg ${role}`;
-      div.textContent = text;
-      log.appendChild(div);
-      log.scrollTop = log.scrollHeight;
-    }
-
-    async function quickAI(prompt, forceVision) {
-      switchTab('ai');
-      document.getElementById('chat-input').value = prompt;
-      document.getElementById('use-vision').checked = forceVision;
-      await sendChat();
-    }
-
-    async function sendChat() {
-      const input = document.getElementById('chat-input');
-      const btn = document.getElementById('send-btn');
-      const message = input.value.trim();
-      if (!message || !state.path) return;
-      const use_vision = document.getElementById('use-vision').checked;
-      input.value = '';
-      appendChat('user', message);
-      chatHistory.push({ role: 'user', content: message });
-      btn.disabled = true;
-      btn.textContent = '思考中...';
-      try {
-        const res = await fetch('/api/ai/chat', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ message, use_vision, history: chatHistory.slice(-6) })
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          appendChat('meta', `錯誤：${data.detail || '請求失敗'}`);
-        } else {
-          if (data.actions && data.actions.length) {
-            const summary = data.actions.map(a => `${a.tool}: ${a.result.ok ? '成功' : (a.result.error || '失敗')}`).join('\n');
-            appendChat('meta', `已執行 PDF 操作：\n${summary}`);
-          }
-          appendChat('assistant', data.reply || '（無文字回覆）');
-          chatHistory.push({ role: 'assistant', content: data.reply || '' });
-          if (data.state) { state = data.state; renderState(); }
-        }
-      } catch (e) {
-        appendChat('meta', `連線錯誤：${e.message}`);
-      } finally {
-        btn.disabled = false;
-        btn.textContent = '送出';
-      }
     }
 
     let circleMode = false;
@@ -570,7 +742,7 @@
       circleMode = !circleMode;
       const btn = document.getElementById('circle-btn');
       const wrap = document.getElementById('page-wrap');
-      btn.classList.toggle('active-tool', circleMode);
+      btn.classList.toggle('primary', circleMode);
       btn.textContent = circleMode ? '圈選模式（開啟）' : '圈選模式';
       wrap.classList.toggle('circle-active', circleMode);
       if (!circleMode) {
@@ -631,11 +803,13 @@
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ page: state.current_page, x0, y0, x1, y1, color: 'red', width: 2.0, comment: '手動圈選' })
         });
-        if (!res.ok) { alert((await res.json()).detail || '圈選失敗'); return; }
+        if (!res.ok) { alert(await readErrorDetail(res, '圈選失敗')); return; }
+        refreshThumb(state.current_page);
         await fetchState(true);
       });
     })();
 
+    window.addEventListener('resize', positionMemoNotes);
     document.addEventListener('keydown', (e) => {
       const tag = (e.target.tagName || '').toLowerCase();
       if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
