@@ -94,6 +94,9 @@ class PDFSession:
         rect = page_obj.rect
         w = float(rect.width) or 1.0
         h = float(rect.height) or 1.0
+        # annot.rect is stored in unrotated space; the reader positions notes on the
+        # rotated page image, so convert before normalizing.
+        rot_mat = page_obj.rotation_matrix if page_obj.rotation % 360 else None
         items: list[dict[str, Any]] = []
         annots = page_obj.annots()
         if not annots:
@@ -101,7 +104,7 @@ class PDFSession:
         for idx, annot in enumerate(annots):
             info = annot.info or {}
             a_type = (annot.type[1] if annot.type and len(annot.type) > 1 else "Unknown")
-            ar = annot.rect
+            ar = annot.rect * rot_mat if rot_mat is not None else annot.rect
             colors = annot.colors or {}
             stroke = colors.get("stroke") or colors.get("fill")
             items.append(
@@ -205,6 +208,11 @@ class PDFSession:
                 self.page_count = len(doc)
                 target = self._clamp_page(self.current_page if page is None else page, self.page_count)
                 page_obj = doc[target - 1]
+                # The web UI renders its own expanded memo notes on top of the PNG, so
+                # hide the native Text icons in this in-memory render only (never saved).
+                for annot in page_obj.annots() or []:
+                    if annot.type and len(annot.type) > 1 and annot.type[1] == "Text":
+                        annot.set_flags(annot.flags | fitz.PDF_ANNOT_IS_HIDDEN)
                 pix = page_obj.get_pixmap(dpi=safe_dpi, annots=True)
                 return pix.tobytes("png")
 
@@ -596,7 +604,10 @@ class PDFSession:
                 anchor = (anchor_text or "").strip()
                 if anchor and len((page_obj.get_text("text") or "").strip()) < 30:
                     doc.close()
-                    self.ocr_page(page=target)
+                    try:
+                        self.ocr_page(page=target)
+                    except (ImportError, RuntimeError):
+                        pass
                     doc = fitz.open(path)
                     page_obj = doc[target - 1]
                 pr = page_obj.rect
@@ -618,7 +629,10 @@ class PDFSession:
                         py = max(16.0, min(pr.height - 28.0, r.y0))
                         matched_anchor = True
                 point = fitz.Point(px, py)
+                if page_obj.rotation % 360:
+                    point *= page_obj.derotation_matrix
                 annot = page_obj.add_text_annot(point, body, icon="Note")
+                annot.set_rect(self._memo_rect(page_obj, px, py))
                 annot.set_colors(stroke=_resolve_color(color))
                 annot.set_info(title=(title or "AI Note"), content=body)
                 annot.update()
@@ -635,6 +649,81 @@ class PDFSession:
                     "y": round(py / float(pr.height), 4),
                     "revision": self.revision,
                 }
+            finally:
+                if not doc.is_closed:
+                    doc.close()
+
+    @staticmethod
+    def _is_text_annot(annot: fitz.Annot) -> bool:
+        return bool(annot.type and len(annot.type) > 1 and annot.type[1] == "Text")
+
+    def _memo_rect(self, page_obj: fitz.Page, px: float, py: float, size: float = 20.0) -> fitz.Rect:
+        """Build an annot rect whose top-left corner is (px, py) in rotated display space."""
+        rect = fitz.Rect(px, py, px + size, py + size)
+        if page_obj.rotation % 360:
+            rect *= page_obj.derotation_matrix
+            rect.normalize()
+        return rect
+
+    def update_memo(
+        self,
+        page: int,
+        index: int,
+        x: float | None = None,
+        y: float | None = None,
+        content: str | None = None,
+        color: str | None = None,
+        title: str | None = None,
+    ) -> dict[str, Any]:
+        with self._lock:
+            path = self._require_path()
+            doc = fitz.open(path)
+            try:
+                self.page_count = len(doc)
+                target = self._clamp_page(page, self.page_count)
+                if target != int(page):
+                    raise IndexError(f"找不到第 {page} 頁（本份 PDF 共 {self.page_count} 頁）")
+                page_obj = doc[target - 1]
+                annots = list(page_obj.annots() or [])
+                if index < 0 or index >= len(annots):
+                    raise IndexError(f"找不到第 {target} 頁索引 {index} 的註解")
+                annot = annots[index]
+                if not self._is_text_annot(annot):
+                    raise IndexError(f"第 {target} 頁索引 {index} 不是 Memo（Text）註解")
+
+                info = annot.info or {}
+                new_info: dict[str, str] = {}
+                if content is not None:
+                    body = content.strip()
+                    if not body:
+                        raise ValueError("Memo 內容不可為空")
+                    new_info["content"] = body
+                if title is not None:
+                    new_info["title"] = title.strip() or "AI Note"
+
+                if x is not None or y is not None:
+                    pr = page_obj.rect
+                    cur = annot.rect * page_obj.rotation_matrix if page_obj.rotation % 360 else annot.rect
+                    nx = max(0.0, min(1.0, float(cur.x0) / float(pr.width))) if x is None else max(0.0, min(1.0, float(x)))
+                    ny = max(0.0, min(1.0, float(cur.y0) / float(pr.height))) if y is None else max(0.0, min(1.0, float(y)))
+                    annot.set_rect(
+                        self._memo_rect(page_obj, nx * float(pr.width), ny * float(pr.height))
+                    )
+
+                if new_info:
+                    annot.set_info(**new_info)
+                if color is not None:
+                    annot.set_colors(stroke=_resolve_color(color))
+                if x is None and y is None and not new_info and color is None:
+                    raise ValueError("請至少提供 x、y、content、color 或 title 其中之一")
+
+                annot.update()
+                # _atomic_save() closes the document, so read the result while it is open.
+                updated = self._collect_page_annotations(page_obj, target)[index]
+                self._atomic_save(doc, path)
+                self.revision += 1
+                updated.update({"ok": True, "revision": self.revision})
+                return updated
             finally:
                 if not doc.is_closed:
                     doc.close()
