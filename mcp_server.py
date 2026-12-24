@@ -6,18 +6,21 @@ from typing import Any
 import httpx
 from mcp.server.mcpserver import Image, MCPServer
 
-from pdf_core import PDFSession
+from pdf_core import PDFSession, load_upload_payload
 
 WEB_URL = os.environ.get("PDF_READER_URL", "http://127.0.0.1:8765").rstrip("/")
 mcp = MCPServer("pdf-reader")
 _local = PDFSession()
 
 
-def _web_request(method: str, path: str, **kwargs: Any) -> httpx.Response | None:
+def _web_request(
+    method: str, path: str, raise_for_status: bool = True, **kwargs: Any
+) -> httpx.Response | None:
     try:
         with httpx.Client(timeout=20.0) as client:
             resp = client.request(method, f"{WEB_URL}{path}", **kwargs)
-            resp.raise_for_status()
+            if raise_for_status:
+                resp.raise_for_status()
             return resp
     except httpx.ConnectError:
         return None
@@ -30,6 +33,35 @@ def pdf_open(path: str) -> dict[str, Any]:
     if resp is not None:
         return resp.json()
     return _local.open_pdf(path)
+
+
+@mcp.tool()
+def pdf_upload(
+    file_path: str | None = None,
+    base64: str | None = None,
+    filename: str | None = None,
+) -> dict[str, Any]:
+    """上傳 PDF 並設為目前文件：給本機絕對路徑 file_path，或給 PDF 內容的 base64（可附 filename 當顯示名），兩者並存時以 base64 優先。檔案會存到專案 uploads/ 目錄（上限 50 MB），回傳 session_id、filename、page_count 與 ok。"""
+    resp = _web_request(
+        "POST",
+        "/api/upload_pdf",
+        json={"file_path": file_path, "base64": base64, "filename": filename},
+        raise_for_status=False,
+    )
+    if resp is not None and resp.status_code < 400:
+        return resp.json()
+    # A web server older than this tool answers 404; it can still be driven locally.
+    if resp is not None and resp.status_code != 404:
+        try:
+            detail = str(resp.json().get("detail", ""))
+        except Exception:
+            detail = resp.text
+        return {"ok": False, "error": detail or f"HTTP {resp.status_code}"}
+    try:
+        data, name = load_upload_payload(file_path=file_path, base64_data=base64, filename=filename)
+        return _local.upload_pdf(data, name)
+    except (FileNotFoundError, ValueError) as e:
+        return {"ok": False, "error": str(e)}
 
 
 @mcp.tool()
